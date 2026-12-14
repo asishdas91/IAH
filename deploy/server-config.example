@@ -4,8 +4,8 @@ APP_WEB=/var/www/mf_app/web
 APP_GATEWAY=/root/nse_integration
 BACKEND_SERVICE=mf-backend
 GATEWAY_SERVICE=nse-gateway
-# python used by the gateway (a venv path if it has one, e.g. /root/nse_integration/venv/bin/python)
-GATEWAY_PYTHON=python3
+# python used by the gateway service (taken from nse-gateway.service)
+GATEWAY_PYTHON=/root/nse_integration/venv/bin/python
 BACKEND_HEALTH=http://127.0.0.1:5000/api/health
 GATEWAY_HEALTH=http://127.0.0.1:8001/health
 # yes = remove files on the server that are not in Git (keeps server identical to Git). Protected paths are never touched.
