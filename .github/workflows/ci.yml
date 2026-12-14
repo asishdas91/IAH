@@ -1,0 +1,51 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches-ignore: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  hygiene:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash deploy/check_no_secrets.sh
+      - run: for f in deploy/*.sh deploy/bin/*.sh deploy/test/*.sh; do bash -n "$f"; done
+      - name: Deployment scripts - simulated server test
+        run: sudo apt-get install -y rsync >/dev/null && bash deploy/test/simulate.sh
+
+  backend:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: backend } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: npm ci
+      - run: for f in $(find src scripts -name '*.js'); do node --check "$f"; done
+      - run: node tests/test_kyc.js
+
+  web:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: web } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: npm ci
+      - run: npm run build
+
+  gateway:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: nse_integration } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r requirements.txt
+      - run: mkdir -p logs data && python -m compileall -q . 
+      - run: python -I tests/test_schemes.py

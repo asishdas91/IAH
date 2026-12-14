@@ -1,0 +1,86 @@
+name: Deploy
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "deploy = redeploy this commit; rollback = restore a backup; verify = drift check; history = show log"
+        type: choice
+        options: [deploy, rollback, verify, history]
+        default: deploy
+      backup:
+        description: "For rollback: backup file name (see history)"
+        required: false
+
+permissions:
+  contents: write   # needed only to tag successful deployments
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: ci
+    runs-on: ubuntu-latest
+    environment: production        # add "required reviewers" in GitHub for a manual approval gate
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+
+      - name: Prepare SSH
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
+          echo "SSH=ssh -i $HOME/.ssh/id_deploy -p ${{ secrets.DEPLOY_PORT || 22 }} -o StrictHostKeyChecking=yes -o BatchMode=yes ${{ secrets.DEPLOY_USER || 'deploy' }}@${{ secrets.DEPLOY_HOST }}" >> "$GITHUB_ENV"
+
+      - name: Status / history / verify / rollback
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.action != 'deploy'
+        run: |
+          case "${{ github.event.inputs.action }}" in
+            history)  $SSH "history" ;;
+            verify)   $SSH "verify" ;;
+            rollback) $SSH "rollback ${{ github.event.inputs.backup }} ${{ github.actor }}" ;;
+          esac
+
+      - uses: actions/setup-node@v4
+        if: github.event_name == 'push' || github.event.inputs.action == 'deploy'
+        with: { node-version: 20 }
+
+      - name: Build portal
+        if: github.event_name == 'push' || github.event.inputs.action == 'deploy'
+        working-directory: web
+        run: npm ci && npm run build
+
+      - name: Package release
+        if: github.event_name == 'push' || github.event.inputs.action == 'deploy'
+        run: |
+          bash deploy/check_no_secrets.sh
+          mkdir -p /tmp/release
+          tar cf - --exclude=node_modules --exclude=__pycache__ --exclude='*.pyc' --exclude=tests backend web nse_integration deploy/bin deploy/server-config.example \
+            | tar xf - -C /tmp/release
+          (cd /tmp/release && find backend web nse_integration -type f ! -path '*/dist/*' ! -path '*/node_modules/*' -print0 | sort -z | xargs -0 sha256sum > MANIFEST.sha256)
+          echo "${{ github.sha }}" > /tmp/release/COMMIT
+          tar czf /tmp/release.tgz -C /tmp/release .
+          ls -l /tmp/release.tgz
+
+      - name: Deploy to server
+        if: github.event_name == 'push' || github.event.inputs.action == 'deploy'
+        run: |
+          set -o pipefail
+          cat /tmp/release.tgz | $SSH "deploy ${{ github.sha }} ${{ github.actor }}" | tee /tmp/deploy.log
+          { echo "### Deployment of \`${GITHUB_SHA::7}\`"; echo '```'; tail -40 /tmp/deploy.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Tag successful deployment
+        if: success() && (github.event_name == 'push' || github.event.inputs.action == 'deploy')
+        run: |
+          tag="deploy-$(date -u +%Y%m%d-%H%M)-${GITHUB_SHA::7}"
+          git tag "$tag" "$GITHUB_SHA" && git push origin "$tag"

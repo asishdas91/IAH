@@ -1,0 +1,10 @@
+const assert=require("assert");
+const {interpretKyc}=require("../src/services/kyc");
+const ok=(d,h=200)=>({http_status:h,data:d});
+assert.equal(interpretKyc(ok({kyc_status:"S",kyc_status_remark:"KYC REGISTERED",name:"A"})).state,"VERIFIED");
+assert.equal(interpretKyc(ok({kyc_status:"S",kyc_status_remark:"KYC NOT REGISTERED"})).state,"NOT_VERIFIED");
+assert.equal(interpretKyc(ok({kyc_status:"N",kyc_status_remark:"x"})).state,"NOT_VERIFIED");
+assert.equal(interpretKyc(ok({message:"not able to process kyc check request"},422)).state,"UNKNOWN");
+assert.equal(interpretKyc(ok({})).state,"UNKNOWN");
+assert.equal(interpretKyc(null).state,"UNKNOWN");
+console.log("kyc parser: 6/6 ok");
