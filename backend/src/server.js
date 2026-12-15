@@ -32,7 +32,7 @@ app.use(cors({ origin: allowedOrigins.length ? allowedOrigins : false }));
 app.use(express.json({ limit: "15mb" }));
 
 app.get("/api/health", (req, res) => {
-  res.json({ status: "online", service: "mf-app-commercial-backend", version: "1.2.0" });
+  res.json({ status: "online", service: "mf-app-commercial-backend", version: "1.3.0", environment: String(process.env.APP_ENV || "PROD").toUpperCase() });
 });
 
 app.use("/api/auth", authRoutes);

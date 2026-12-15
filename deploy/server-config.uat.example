@@ -1,0 +1,11 @@
+# Copied to /opt/iah-deploy/config.uat.env by uat_setup.sh.
+APP_BACKEND=/var/www/mf_app_uat/backend
+APP_WEB=/var/www/mf_app_uat/web
+APP_GATEWAY=/root/nse_integration_uat
+BACKEND_SERVICE=mf-backend-uat
+GATEWAY_SERVICE=nse-gateway-uat
+GATEWAY_PYTHON=/root/nse_integration_uat/venv/bin/python
+BACKEND_HEALTH=http://127.0.0.1:5100/api/health
+GATEWAY_HEALTH=http://127.0.0.1:8101/health
+RSYNC_DELETE=yes
+KEEP_BACKUPS=10

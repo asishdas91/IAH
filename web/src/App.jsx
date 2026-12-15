@@ -13,6 +13,7 @@ export default function App() {
   const [authErr, setAuthErr] = useState("");
   const [tenantCfg, setTenantCfg] = useState({ tenant: { brand_name: "InvestAwareHub", primary_color: "#0F172A", accent_color: "#059669", license_role: "MFD", arn_ria_code: "NSE PROD", plan_tier: "PARTNER_PRO", kyc_credits: 25, aa_credits: 50 }, isPro: true });
   const [tab, setTab] = useState("xray");
+  const [appEnv, setAppEnv] = useState("PROD"); // PROD or UAT, reported by the server
   const [mobMenu, setMobMenu] = useState(false);
   const [viewRole, setViewRole] = useState(""); // set from the server only (tenant-config); never user-selectable
   const [holdings, setHoldings] = useState([
@@ -60,6 +61,7 @@ export default function App() {
     try { const res = await api("/api/saas/research/analyze", "POST", { holdings: hList, benchmark: b, horizon: hz }); setResearch(res); } catch {}
   };
 
+  useEffect(() => { fetch("/api/health").then((r) => r.json()).then((h) => { if (h.environment) { setAppEnv(h.environment); if (h.environment === "UAT") document.title = "[UAT] " + document.title; } }).catch(() => {}); }, []);
   useEffect(() => { if (token) { loadConfig(); runAnalysis(); } }, [token]);
 
   const primary = tenantCfg.tenant?.primary_color || "#0F172A";
@@ -69,9 +71,10 @@ export default function App() {
   if (!token) {
     return (
       <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, background: "linear-gradient(135deg,#0f172a,#1e293b)" }}>
+        {appEnv === "UAT" && <div style={{ position: "fixed", top: 0, left: 0, right: 0, zIndex: 1000, background: "#f59e0b", color: "#111827", textAlign: "center", fontSize: 12.5, fontWeight: 700, padding: "4px 8px" }}>UAT - TEST ENVIRONMENT - NSE UAT, no real money or clients</div>}
         <form onSubmit={async (e) => { e.preventDefault(); setAuthErr(""); try { const r = await api(`/api/auth/${authMode}`, "POST", authForm); localStorage.setItem("mf_token", r.token); setToken(r.token); } catch (err) { setAuthErr(err.message); } }} style={{ ...card, width: "100%", maxWidth: 420, display: "flex", flexDirection: "column", gap: 12 }}>
           <h2 style={{ margin: 0, fontSize: 21 }}>{brandName}</h2>
-          <div style={{ fontSize: 12.5, color: "#64748b" }}>Institutional Mutual Fund Research & NSE PROD Execution</div>
+          <div style={{ fontSize: 12.5, color: "#64748b" }}>Institutional Mutual Fund Research & {appEnv === "UAT" ? "NSE UAT (test) environment" : "NSE PROD Execution"}</div>
           <div style={{ display: "flex", gap: 6, background: "#f1f5f9", padding: 4, borderRadius: 10 }}>
             {["login", "register"].map((m) => <button key={m} type="button" onClick={() => setAuthMode(m)} style={{ flex: 1, padding: 8, borderRadius: 8, border: "none", fontWeight: 600, background: authMode === m ? "#fff" : "transparent", cursor: "pointer" }}>{m === "login" ? "Sign In" : "Register"}</button>)}
           </div>
@@ -104,6 +107,7 @@ export default function App() {
 
   return (
     <div style={{ display: "flex", minHeight: "100vh", background: "#f8fafc", color: "#0f172a" }}>
+      {appEnv === "UAT" && <div style={{ position: "fixed", top: 0, left: 0, right: 0, zIndex: 1000, background: "#f59e0b", color: "#111827", textAlign: "center", fontSize: 12.5, fontWeight: 700, padding: "4px 8px" }}>UAT - TEST ENVIRONMENT - NSE UAT, no real money or clients</div>}
       <aside className="desktop-sidebar" style={{ background: primary, color: "#fff", display: "flex", flexDirection: "column", padding: "20px 14px" }}>
         <div style={{ fontWeight: 800, fontSize: 17, padding: "4px 10px 16px", borderBottom: "1px solid rgba(255,255,255,0.12)" }}>{brandName}<div style={{ fontSize: 11, color: "#94a3b8", fontWeight: 500 }}>{tenantCfg.tenant?.license_role} • {tenantCfg.tenant?.arn_ria_code}</div></div>
         <nav style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 14, flex: 1 }}>

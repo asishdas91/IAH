@@ -1,11 +1,15 @@
 #!/bin/bash
 # Drift check: does the server still match the commit that was last deployed? Read-only.
-BASE=${IAH_BASE:-/opt/iah-deploy}; source "$BASE/config.env"
-sha=$(cat "$BASE/CURRENT" 2>/dev/null) || { echo "nothing deployed yet"; exit 1; }
+BASE=${IAH_BASE:-/opt/iah-deploy}
+TARGET=${1:-prod}
+case "$TARGET" in prod) CFG="$BASE/config.env"; SUF="";; uat) CFG="$BASE/config.uat.env"; SUF=".uat";; *) echo "unknown target"; exit 2;; esac
+[ -f "$CFG" ] || { echo "target $TARGET is not set up"; exit 2; }
+source "$CFG"
+sha=$(cat "$BASE/CURRENT$SUF" 2>/dev/null) || { echo "nothing deployed yet"; exit 1; }
 inc="$BASE/incoming/$sha"; [ -f "$inc/MANIFEST.sha256" ] || { echo "manifest for ${sha:0:8} no longer kept"; exit 1; }
 declare -A MAP=([backend]="$APP_BACKEND" [web]="$APP_WEB" [nse_integration]="$APP_GATEWAY")
 changed=0
-echo "Checking server against commit ${sha:0:8}"
+echo "[$TARGET] Checking server against commit ${sha:0:8}"
 while read -r hash path; do
   top=${path%%/*}; rest=${path#*/}; f="${MAP[$top]}/$rest"
   if [ ! -f "$f" ]; then echo "MISSING   $path"; changed=1
