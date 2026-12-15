@@ -55,7 +55,7 @@ mkrelease(){ # $1=sha  $2=marker text written into backend/src/marker.txt
 A=$(printf 'a%.0s' $(seq 40)); B=$(printf 'b%.0s' $(seq 40)); C=$(printf 'c%.0s' $(seq 40))
 
 mkrelease $A v1
-out=$($IAH_BASE/bin/deploy.sh $A tester 2>&1); rc=$?
+out=$($IAH_BASE/bin/deploy.sh prod $A tester 2>&1); rc=$?
 ok "first deploy succeeds" "[ $rc = 0 ]"
 ok "CURRENT points at new commit" "[ \"\$(cat $IAH_BASE/CURRENT)\" = $A ]"
 ok "code arrived" "[ \"\$(cat $T/srv/backend/src/marker.txt)\" = v1 ]"
@@ -74,7 +74,7 @@ ok "verify detects modified file" "echo \"\$v\" | grep -q 'MODIFIED  backend/src
 ok "verify detects extra file" "echo \"\$v\" | grep -q 'EXTRA     backend/src/extra.js'"
 
 mkrelease $B v2; touch $IAH_BASE/unhealthy
-out=$($IAH_BASE/bin/deploy.sh $B tester 2>&1); rc=$?
+out=$($IAH_BASE/bin/deploy.sh prod $B tester 2>&1); rc=$?
 ok "unhealthy release fails" "[ $rc = 1 ]"
 rm $IAH_BASE/unhealthy
 ok "auto-rollback restored previous code" "[ \"\$(head -1 $T/srv/backend/src/marker.txt)\" = v1 ]"
@@ -83,18 +83,68 @@ ok "secrets still intact after rollback" "grep -q do-not-touch $T/srv/backend/.e
 ok "failure logged" "grep -q FAILED_ROLLED_BACK $IAH_BASE/history.jsonl"
 
 touch $IAH_BASE/fail_restart; mkrelease $C v3
-out=$($IAH_BASE/bin/deploy.sh $C tester 2>&1); rc=$?
+out=$($IAH_BASE/bin/deploy.sh prod $C tester 2>&1); rc=$?
 rm $IAH_BASE/fail_restart
 ok "failed restart also rolls back" "[ $rc = 1 ] && [ \"\$(head -1 $T/srv/backend/src/marker.txt)\" = v1 ]"
 
 mkrelease $B v2
-out=$($IAH_BASE/bin/deploy.sh $B tester 2>&1); rc=$?
+out=$($IAH_BASE/bin/deploy.sh prod $B tester 2>&1); rc=$?
 ok "good second deploy" "[ $rc = 0 ] && [ \"\$(cat $T/srv/backend/src/marker.txt)\" = v2 ]"
 bk=$(ls -1t $IAH_BASE/backups | grep -v v | tail -1 || true)
 first=$(ls -1t $IAH_BASE/backups | head -1)
-out=$($IAH_BASE/bin/deploy.sh --rollback $first tester 2>&1); rc=$?; echo "$out" | tail -5
+out=$($IAH_BASE/bin/deploy.sh --rollback prod $first tester 2>&1); rc=$?; echo "$out" | tail -5
 ok "manual rollback works" "[ $rc = 0 ] && [ \"\$(head -1 $T/srv/backend/src/marker.txt)\" = v1 ]"
 bash -c "rm -rf $IAH_BASE/incoming/$C"; mkdir -p $IAH_BASE/incoming/bad; 
-out=$($IAH_BASE/bin/deploy.sh $(printf 'd%.0s' $(seq 40)) tester 2>&1); rc=$?
+out=$($IAH_BASE/bin/deploy.sh prod $(printf 'd%.0s' $(seq 40)) tester 2>&1); rc=$?
 ok "incomplete release rejected" "[ $rc = 5 ]"
+
+# ---------------- second target (uat) lives beside prod ----------------
+mkdir -p $T/srv_uat/{backend,web,nse_integration}
+echo "JWT_SECRET=uat-secret" > $T/srv_uat/backend/.env
+cat > $IAH_BASE/config.uat.env <<X
+APP_BACKEND=$T/srv_uat/backend
+APP_WEB=$T/srv_uat/web
+APP_GATEWAY=$T/srv_uat/nse_integration
+BACKEND_SERVICE=fake-backend-uat
+GATEWAY_SERVICE=fake-gateway-uat
+GATEWAY_PYTHON=python3
+BACKEND_HEALTH=http://127.0.0.1:18765/
+GATEWAY_HEALTH=http://127.0.0.1:18765/
+RSYNC_DELETE=yes
+KEEP_BACKUPS=3
+X
+prodmark=$(cat $T/srv/backend/src/marker.txt); prodcur=$(cat $IAH_BASE/CURRENT)
+mkrelease $C v3
+out=$($IAH_BASE/bin/deploy.sh uat $C tester 2>&1); rc=$?
+ok "uat deploy succeeds" "[ $rc = 0 ] && [ \"\$(cat $T/srv_uat/backend/src/marker.txt)\" = v3 ]"
+ok "uat has its own CURRENT.uat" "[ \"\$(cat $IAH_BASE/CURRENT.uat)\" = $C ]"
+ok "prod code and CURRENT untouched by uat deploy" "[ \"\$(cat $T/srv/backend/src/marker.txt)\" = \"$prodmark\" ] && [ \"\$(cat $IAH_BASE/CURRENT)\" = \"$prodcur\" ]"
+ok "uat .env untouched" "grep -q uat-secret $T/srv_uat/backend/.env"
+ok "uat verify clean" "$IAH_BASE/bin/verify.sh uat | grep -q 'No differences'"
+ok "history records target" "grep -q '\"target\":\"uat\"' $IAH_BASE/history.jsonl && grep -q '\"target\":\"prod\"' $IAH_BASE/history.jsonl"
+ubk=$(ls -1t $IAH_BASE/backups | grep '^uat_' | head -1); pbk=$(ls -1t $IAH_BASE/backups | grep -v '^uat_' | head -1)
+$IAH_BASE/bin/deploy.sh --rollback uat $pbk tester >/dev/null 2>&1; ok "uat refuses a prod backup" "[ $? = 4 ]"
+$IAH_BASE/bin/deploy.sh --rollback prod $ubk tester >/dev/null 2>&1; ok "prod refuses a uat backup" "[ $? = 4 ]"
+$IAH_BASE/bin/deploy.sh --rollback prod ../etc/passwd tester >/dev/null 2>&1; ok "rollback refuses path tricks" "[ $? = 4 ]"
+$IAH_BASE/bin/deploy.sh staging $C tester >/dev/null 2>&1; ok "unknown target refused" "[ $? = 2 ]"
+mv $IAH_BASE/config.uat.env $IAH_BASE/x.env; $IAH_BASE/bin/deploy.sh uat $C tester >/dev/null 2>&1; ok "target that is not set up is refused" "[ $? = 2 ]"; mv $IAH_BASE/x.env $IAH_BASE/config.uat.env
+
+# restore must not depend on dependency installs
+mkrelease $B v2; mkdir -p $IAH_BASE/incoming/$B
+printf '{"name":"x","lockfileVersion":3,"requires":true,"packages":{}}' > $T/rel_$B/backend/package-lock.json   # unchanged shape
+rm -rf $IAH_BASE/incoming/$B; mkdir -p $IAH_BASE/incoming/$B; tar cf - -C $T/rel_$B . | tar xf - -C $IAH_BASE/incoming/$B
+echo "bad-lock" > $IAH_BASE/incoming/$B/backend/package-lock.json
+out=$($IAH_BASE/bin/deploy.sh uat $B tester 2>&1); rc=$?
+ok "broken dependency install fails the deploy" "[ $rc = 1 ]"
+ok "...and the restore still put the old code back and was healthy" "echo \"\$out\" | grep -q 'previous version restored and healthy' && [ \"\$(head -1 $T/srv_uat/backend/src/marker.txt)\" = v3 ]"
+
+# the forced-command gate
+RX=$HERE/deploy/bin/receive.sh
+r(){ SSH_ORIGINAL_COMMAND="$1" bash $RX </dev/null 2>&1; }
+ok "gate: unknown verb refused" "r 'evil rm -rf /' | grep -q 'not allowed'"
+ok "gate: bad target refused" "r 'deploy staging $A ci' | grep -q 'bad arguments'"
+ok "gate: bad sha refused" "r 'deploy uat nothex ci' | grep -q 'bad arguments'"
+ok "gate: path in rollback refused" "r 'rollback prod ../x ci' | grep -q 'bad arguments'"
+ok "gate: bad verify target refused" "r 'verify foo' | grep -q 'bad arguments'"
+ok "gate: empty command refused" "r '' | grep -q 'not allowed'"
 echo; echo "$pass passed, $fail failed"; [ $fail = 0 ]
