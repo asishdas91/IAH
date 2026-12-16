@@ -16,6 +16,19 @@ class T(unittest.TestCase):
         self.assertEqual(c("NORMAL","X FUND -REG- GROWTH"), "REGULAR")
         self.assertEqual(c("NORMAL","X FUND - GROWTH"), "UNKNOWN")
         self.assertEqual(c("NORMAL","X DIRECT REGULAR"), "UNKNOWN")
+        self.assertEqual(c("NORMAL","MOTILAL OSWAL ELSS TAX SAVER FUNDREGULAR GROWTH"), "REGULAR")
+        self.assertEqual(c("NORMAL","HSBC EQUITY SAVINGS FUND - QUARTERLY IDCW PAYOUT"), "UNKNOWN")
+    def test_infer_regular_only_master(self):
+        import tempfile, os
+        mk = lambda i, cat: {"nse_scheme_code": f"C{i}", "amc_code": "A", "isin": "I", "scheme_name": f"N{i}", "scheme_type": "EQUITY",
+            "plan_category": cat, "purchase_allowed": "Y", "sip_allowed": "Y", "redemption_allowed": "Y", "amc_active": "Y", "min_purchase_amt": 100.0}
+        d = tempfile.mkdtemp()
+        rows = [mk(i, "REGULAR") for i in range(5100)] + [mk(9000 + i, "UNKNOWN") for i in range(10)]
+        res = sm.store_schemes(rows, db_path=os.path.join(d, "a.db"))
+        self.assertEqual(res["inferred_regular"], 10); self.assertEqual(res["plan_counts"]["UNKNOWN"], 0)
+        rows = [mk(i, "REGULAR") for i in range(5100)] + [mk(8000, "DIRECT")] + [mk(9000 + i, "UNKNOWN") for i in range(10)]
+        res = sm.store_schemes(rows, db_path=os.path.join(d, "b.db"))
+        self.assertEqual(res["inferred_regular"], 0); self.assertEqual(res["plan_counts"]["UNKNOWN"], 10)
     def test_policy(self):
         self.assertTrue(sm.plan_allowed("MFD","REGULAR")); self.assertTrue(sm.plan_allowed("MFD","UNKNOWN"))
         self.assertFalse(sm.plan_allowed("MFD","DIRECT"))

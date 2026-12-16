@@ -61,8 +61,9 @@ def classify_plan(plan_type: str, scheme_name: str) -> str:
     """DIRECT / REGULAR / UNKNOWN from the name (NSE PLAN TYPE column is 'NORMAL' for everything)."""
     text = f"{plan_type} {scheme_name}".upper()
     words = set(re.findall(r"[A-Z]+", text))
-    direct = "DIRECT" in words or "DIR" in words
-    regular = "REGULAR" in words or "REG" in words
+    # substring match so joined names such as "FUNDREGULAR GROWTH" are recognised
+    direct = "DIRECT" in text or "DIR" in words
+    regular = "REGULAR" in text or "REG" in words
     if direct and not regular:
         return "DIRECT"
     if regular and not direct:
@@ -119,6 +120,13 @@ def store_schemes(rows: list, db_path: str = None, prune_min_rows: int = 5000) -
     """Upsert parsed rows; remove rows no longer in NSE master when the file looks complete."""
     db = db_path or DB_PATH
     init_db_at(db)
+    # NSE serves ARN (MFD) members a regular-plans-only master. When a complete master has no DIRECT plan at all,
+    # names that carry no plan word (e.g. "... IDCW PAYOUT") are regular plans. If any DIRECT plan exists they stay UNKNOWN.
+    inferred = 0
+    if len(rows) > prune_min_rows and not any(r["plan_category"] == "DIRECT" for r in rows):
+        for r in rows:
+            if r["plan_category"] == "UNKNOWN":
+                r["plan_category"] = "REGULAR"; inferred += 1
     conn = sqlite3.connect(db)
     c = conn.cursor()
     now = datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -142,7 +150,7 @@ def store_schemes(rows: list, db_path: str = None, prune_min_rows: int = 5000) -
     unknown = sum(1 for r in rows if r["plan_category"] == "UNKNOWN")
     counts = {k: sum(1 for r in rows if r["plan_category"] == k) for k in ("DIRECT", "REGULAR", "UNKNOWN")}
     conn.close()
-    return {"records_processed": len(rows), "removed_stale": removed, "unknown_plan": unknown, "plan_counts": counts}
+    return {"records_processed": len(rows), "removed_stale": removed, "unknown_plan": unknown, "inferred_regular": inferred, "plan_counts": counts}
 
 def init_db_at(db):
     global DB_PATH

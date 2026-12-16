@@ -10,7 +10,7 @@ export function AdminWorkspace({ api, card, inp, primary, accent }) {
         <div style={card}><div style={{ fontSize: 12, color: "#64748b" }}>Active MFD/RIA Partners</div><div style={{ fontSize: 26, fontWeight: 800, color: primary }}>{data.tenants?.length || 0}</div></div>
         <div style={card}><div style={{ fontSize: 12, color: "#64748b" }}>Total Platform Users</div><div style={{ fontSize: 26, fontWeight: 800, color: accent }}>{data.users?.length || 0}</div></div>
         <div style={card}><div style={{ fontSize: 12, color: "#64748b" }}>Processed Order Volume</div><div style={{ fontSize: 26, fontWeight: 800 }}>₹{Number(data.order_stats?.volume || 0).toLocaleString("en-IN")}</div></div>
-        <div style={card}><div style={{ fontSize: 12, color: "#64748b" }}>NSE NMF II PROD Security</div><div style={{ fontSize: 15, fontWeight: 700, color: accent, marginTop: 6 }}>Member 1032622 • IP Verified ✓</div></div>
+        <div style={card}><div style={{ fontSize: 12, color: "#64748b" }}>NSE NMF II {(typeof window !== "undefined" && document.title.startsWith("[UAT]")) ? "UAT" : "PROD"} Security</div><div style={{ fontSize: 15, fontWeight: 700, color: accent, marginTop: 6 }}>Member 1032622 • IP Verified ✓</div></div>
       </div>
       <div className="grid-equal">
         <div style={card}>
