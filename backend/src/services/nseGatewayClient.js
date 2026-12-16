@@ -8,7 +8,9 @@ class NSEGatewayClient {
     const options = { method, headers };
     if (body) options.body = JSON.stringify(body);
     const res = await fetch(this.baseUrl + path, options);
-    const data = await res.json();
+    const text = await res.text();
+    let data;
+    try { data = JSON.parse(text); } catch { data = { raw: text.slice(0, 200) }; }
     if (!res.ok) throw new Error("NSE Gateway Error (" + res.status + "): " + JSON.stringify(data));
     return data;
   }

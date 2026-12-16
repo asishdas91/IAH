@@ -1,4 +1,6 @@
-from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
+import requests
 from pydantic import BaseModel
 from typing import Optional, Dict, Any, Literal
 from config.settings import INTERNAL_API_SECRET, get_house_credentials
@@ -18,6 +20,15 @@ app = FastAPI(
     version="2.0.0",
     description="Commercial B2B Execution Bridge for MFDs & RIAs"
 )
+
+async def nse_unreachable_handler(request: Request, exc: Exception):
+    """NSE did not answer (timeout / connection problem). Return the normal gateway shape so callers show a clear message
+    instead of a bare 500. The caller treats http_status != 200 as 'not confirmed', never as success."""
+    timed_out = isinstance(exc, requests.exceptions.Timeout)
+    remark = "NSE did not respond in time. Try again in a minute." if timed_out else "Could not reach NSE. Try again in a minute."
+    return JSONResponse(status_code=200, content={"http_status": 504 if timed_out else 502, "data": {"response_status": "F", "error_remark": remark}})
+
+app.add_exception_handler(requests.exceptions.RequestException, nse_unreachable_handler)
 
 class TenantRegisterRequest(BaseModel):
     tenant_id: str
