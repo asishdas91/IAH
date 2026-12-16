@@ -309,3 +309,32 @@ def upload_fatca(creds: TenantCredentials, fatca_data: Dict[str, Any], _post=Non
             template["id1_type"] = "C"
     post = _post or NSEClient(creds).post
     return post("/nsemfdesk/api/v2/registration/FATCA_COMMON", {"reg_details": [template]})
+
+
+def summarize_client_status(res: Dict[str, Any]) -> Dict[str, Any]:
+    """Turn NSE's CLIENT_DETAIL_REPORT reply into a small, honest summary. Never guesses 'active'."""
+    http = (res or {}).get("http_status")
+    d = (res or {}).get("data") or {}
+    if http != 200 or not isinstance(d, dict):
+        return {"state": "UNKNOWN", "reason": d.get("error_remark") if isinstance(d, dict) else None, "http_status": http}
+    if d.get("response_status") != "S":
+        return {"state": "UNKNOWN", "reason": d.get("error_remark") or "NSE returned no report", "http_status": http}
+    rows = d.get("report_data") or []
+    if not rows:
+        return {"state": "NOT_FOUND", "reason": "NSE has no client with this code in the report", "http_status": http}
+    r = rows[0]
+    raw = str(r.get("ucc_status") or "").strip()
+    state = "ACTIVE" if raw.upper() == "ACTIVE" else ("INACTIVE" if raw.upper() == "INACTIVE" else "UNKNOWN")
+    return {
+        "state": state, "ucc_status": raw, "remediation": str(r.get("ucc_remediation") or "").strip(),
+        "auth_status": str(r.get("auth_status") or "").strip(), "auth_email_sent": str(r.get("auth_email_sent") or "").strip(),
+        "http_status": http,
+    }
+
+def fetch_client_status(creds: TenantCredentials, client_code: str, today=None, _post=None) -> Dict[str, Any]:
+    """Spec v1.9.8 CLIENT_DETAIL_REPORT: dates DD-MM-YYYY, at most 7 days apart; client_code makes NSE ignore other filters."""
+    from datetime import date, timedelta
+    t = today or date.today()
+    body = {"from_date": (t - timedelta(days=6)).strftime("%d-%m-%Y"), "to_date": t.strftime("%d-%m-%Y"), "client_code": str(client_code).strip()}
+    post = _post or NSEClient(creds).post
+    return summarize_client_status(post("/nsemfdesk/api/v2/reports/CLIENT_DETAIL_REPORT", body))
