@@ -25,6 +25,8 @@ export function nseResult(r) {
 
 export function OnboardingWizard({ api, card, inp, accent, role }) {
   const [step, setStep] = useState(0);
+  const [maxStep, setMaxStep] = useState(0);
+  const go = (n) => { setMsg(null); setStep(n); setMaxStep((m0) => Math.max(m0, n)); };
   const [msg, setMsg] = useState(null);
   const [busy, setBusy] = useState(false);
   const [pan, setPan] = useState("");
@@ -51,9 +53,13 @@ export function OnboardingWizard({ api, card, inp, accent, role }) {
     const r = await api("/api/nse/onboarding/start", "POST", staff && agentId ? { agent_id: Number(agentId) } : {});
     setCode(r.client_code); setPan(P);
     const k = await api("/api/nse/onboarding/kyc-check", "POST", { pan_no: P });
-    setKyc(k); setStep(1);
+    setKyc(k); go(1);
   });
-  const recheck = () => run(async () => setKyc(await api("/api/nse/onboarding/kyc-check", "POST", { pan_no: pan })));
+  const recheck = () => run(async () => {
+    const P = pan.trim().toUpperCase();
+    if (!PAN_RE.test(P)) throw new Error("Enter a valid PAN (e.g. ABCDE1234F)");
+    setPan(P); setKycOverride(false); setKyc(await api("/api/nse/onboarding/kyc-check", "POST", { pan_no: P }));
+  });
   const sendEkyc = () => run(async () => {
     const r = await api("/api/nse/onboarding/ekyc-register", "POST", { pan_no: pan, ...ekyc });
     setMsg({ ok: true, text: "eKYC link issued: " + r.link + " — share it with the investor, then press Re-check." });
@@ -64,6 +70,7 @@ export function OnboardingWizard({ api, card, inp, accent, role }) {
   }).catch(() => {});
   const submitUcc = () => run(async () => {
     if (!p.first || !p.last || !p.dob || !p.email || !p.mobile || !p.address_1 || !p.city || !p.state || !p.pincode) throw new Error("Please fill every required field");
+    if (pan[3] !== "P") throw new Error(`This registration is for an individual, whose PAN has "P" as the 4th character. The PAN entered is ${pan}. Press "1. PAN & KYC" above, correct the PAN, re-check KYC, then continue.`);
     const body = {
       client_code: code, primary_holder_first_name: p.first, primary_holder_middle_name: p.middle, primary_holder_last_name: p.last,
       primary_holder_pan: pan, primary_holder_dob_incorporation: fmtDate(p.dob), gender: p.gender, occupation_code: p.occupation_code, occ_code: p.occupation_code,
@@ -74,13 +81,13 @@ export function OnboardingWizard({ api, card, inp, accent, role }) {
     const r = await api("/api/nse/onboarding/ucc-register", "POST", body);
     const v = nseResult(r);
     setMsg(v);
-    if (v.ok) { setStep(4); setMsg(null); }
+    if (v.ok) go(4);
   });
   const submitFatca = () => run(async () => {
     const r = await api("/api/nse/onboarding/fatca-upload", "POST", { pan_rp: pan, inv_name: `${p.first} ${p.last}`.trim(), dob: fmtDate(p.dob), srce_wealt: f.srce_wealt, inc_slab: f.inc_slab, pep_flag: f.pep, tax_res1: "IN" });
     const v = nseResult(r);
     setMsg(v);
-    if (v.ok) { setStep(5); setMsg(null); }
+    if (v.ok) go(5);
   });
   const submitMandate = () => run(async () => {
     if (!m.end || !m.member_mandate_no) throw new Error("End date and mandate reference are required");
@@ -94,7 +101,7 @@ export function OnboardingWizard({ api, card, inp, accent, role }) {
   return (
     <div style={{ ...card, display: "flex", flexDirection: "column", gap: 12 }}>
       <h3 style={{ margin: 0 }}>New investor onboarding {code && <span style={{ fontSize: 12, color: "#64748b", fontWeight: 500 }}>· Client code {code}</span>}</h3>
-      {step > 0 && <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{steps.map((s, i) => <span key={s} style={{ fontSize: 11.5, padding: "3px 9px", borderRadius: 99, background: i === stepIdx ? accent : "#f1f5f9", color: i === stepIdx ? "#fff" : "#64748b", fontWeight: 600 }}>{i + 1}. {s}</span>)}</div>}
+      {step > 0 && <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{steps.map((s, i) => { const reachable = i + 1 <= maxStep; return <button key={s} type="button" disabled={!reachable || busy} onClick={() => go(i + 1)} title={reachable ? "Go to this step" : "Complete the earlier steps first"} style={{ fontSize: 11.5, padding: "3px 9px", borderRadius: 99, border: "none", background: i === stepIdx ? accent : "#f1f5f9", color: i === stepIdx ? "#fff" : "#64748b", fontWeight: 600, cursor: reachable ? "pointer" : "default", opacity: reachable ? 1 : 0.6 }}>{i + 1}. {s}</button>; })}</div>}
       <Msg m={msg} />
       {step === 0 && (<>
         <Lbl t="Investor PAN"><input style={inp} value={pan} maxLength={10} onChange={(e) => setPan(e.target.value.toUpperCase())} placeholder="ABCDE1234F" /></Lbl>
@@ -107,6 +114,7 @@ export function OnboardingWizard({ api, card, inp, accent, role }) {
           {kyc?.state === "NOT_VERIFIED" && <>KYC is not registered: {kyc.remark}. Start eKYC below.</>}
           {kyc?.state === "UNKNOWN" && <>NSE could not confirm the KYC status just now. This does not mean KYC failed. Re-check, or start eKYC if you know it is missing.</>}
         </div>
+        <Lbl t="Investor PAN (correct it here if NSE rejected it, then Re-check KYC)"><input style={inp} value={pan} maxLength={10} onChange={(e) => setPan(e.target.value.toUpperCase())} /></Lbl>
         {!kycOk && (<div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
           <Lbl t="Investor mobile"><input style={inp} value={ekyc.mobile_no} maxLength={10} onChange={set(setEkyc)("mobile_no")} /></Lbl>
           <Lbl t="Investor email"><input style={inp} value={ekyc.email} onChange={set(setEkyc)("email")} /></Lbl>
@@ -114,7 +122,7 @@ export function OnboardingWizard({ api, card, inp, accent, role }) {
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <Btn accent={accent} ghost onClick={recheck} disabled={busy}>Re-check KYC</Btn>
           {!kycOk && <Btn accent={accent} ghost onClick={sendEkyc} disabled={busy}>Send eKYC link</Btn>}
-          <Btn accent={accent} onClick={() => { setMsg(null); setStep(2); }} disabled={!kycOk}>Continue</Btn>
+          <Btn accent={accent} onClick={() => go(2)} disabled={!kycOk}>Continue</Btn>
         </div>
         {kyc?.state !== "VERIFIED" && <label style={{ fontSize: 12, color: "#475569" }}><input type="checkbox" checked={kycOverride} onChange={(e) => setKycOverride(e.target.checked)} /> I have confirmed this investor's KYC is complete outside this check</label>}
       </>)}
@@ -125,7 +133,7 @@ export function OnboardingWizard({ api, card, inp, accent, role }) {
           <Lbl t="IFSC"><input style={inp} value={bank.ifsc_code} maxLength={11} onChange={(e) => { setBank({ ...bank, ifsc_code: e.target.value.toUpperCase() }); setBankOk(false); }} /></Lbl>
           <Lbl t="Account type"><select style={inp} value={bank.account_type} onChange={set(setBank)("account_type")}><option value="SB">Savings</option><option value="CB">Current</option></select></Lbl>
         </div>
-        <div style={{ display: "flex", gap: 8 }}><Btn accent={accent} ghost onClick={checkBank} disabled={busy}>Check format</Btn><Btn accent={accent} onClick={() => { setMsg(null); setStep(3); }} disabled={!bankOk}>Continue</Btn></div>
+        <div style={{ display: "flex", gap: 8 }}><Btn accent={accent} ghost onClick={() => go(1)}>← Back</Btn><Btn accent={accent} ghost onClick={checkBank} disabled={busy}>Check format</Btn><Btn accent={accent} onClick={() => go(3)} disabled={!bankOk}>Continue</Btn></div>
       </>)}
       {step === 3 && (<>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
@@ -148,7 +156,7 @@ export function OnboardingWizard({ api, card, inp, accent, role }) {
           <Lbl t="Relationship"><input style={inp} value={p.nominee_rel} onChange={set(setP)("nominee_rel")} /></Lbl>
           <Lbl t="Nominee DOB"><input type="date" style={inp} value={p.nominee_dob} onChange={set(setP)("nominee_dob")} /></Lbl>
         </div>
-        <div><Btn accent={accent} onClick={submitUcc} disabled={busy}>{busy ? "Submitting…" : "Register client with NSE"}</Btn></div>
+        <div><Btn accent={accent} ghost onClick={() => go(2)}>← Back</Btn> <Btn accent={accent} onClick={submitUcc} disabled={busy}>{busy ? "Submitting…" : "Register client with NSE"}</Btn></div>
       </>)}
       {step === 4 && (<>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
@@ -157,7 +165,7 @@ export function OnboardingWizard({ api, card, inp, accent, role }) {
           <Lbl t="Politically exposed?"><select style={inp} value={f.pep} onChange={set(setF)("pep")}><option value="N">No</option><option value="Y">Yes</option></select></Lbl>
         </div>
         <div style={{ fontSize: 12, color: "#64748b" }}>Tax residency is recorded as India only. Investors who are tax resident elsewhere must be registered by the firm directly with NSE.</div>
-        <div><Btn accent={accent} onClick={submitFatca} disabled={busy}>Submit FATCA</Btn></div>
+        <div><Btn accent={accent} ghost onClick={() => go(3)}>← Back</Btn> <Btn accent={accent} onClick={submitFatca} disabled={busy}>Submit FATCA</Btn></div>
       </>)}
       {step === 5 && (<>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
@@ -166,7 +174,7 @@ export function OnboardingWizard({ api, card, inp, accent, role }) {
           <Lbl t="Start date"><input type="date" style={inp} value={m.start} onChange={set(setM)("start")} /></Lbl>
           <Lbl t="End date"><input type="date" style={inp} value={m.end} onChange={set(setM)("end")} /></Lbl>
         </div>
-        <div style={{ display: "flex", gap: 8 }}><Btn accent={accent} onClick={submitMandate} disabled={busy}>Register mandate</Btn><Btn accent={accent} ghost onClick={() => { setStep(0); setCode(""); setPan(""); setKyc(null); setMsg(null); setBankOk(false); }}>Onboard another</Btn></div>
+        <div style={{ display: "flex", gap: 8 }}><Btn accent={accent} ghost onClick={() => go(4)}>← Back</Btn><Btn accent={accent} onClick={submitMandate} disabled={busy}>Register mandate</Btn><Btn accent={accent} ghost onClick={() => { setStep(0); setMaxStep(0); setCode(""); setPan(""); setKyc(null); setMsg(null); setBankOk(false); }}>Onboard another</Btn></div>
       </>)}
     </div>
   );
