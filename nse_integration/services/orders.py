@@ -196,13 +196,47 @@ def register_sip(creds: TenantCredentials, sip_data: Dict[str, Any]) -> Dict[str
     conn.close()
     return result
 
-def fetch_order_status(creds: TenantCredentials, from_date: str, to_date: str, trans_type: str = "ALL") -> Dict[str, Any]:
-    client = NSEClient(creds)
-    payload = {
-        "from_date": from_date,
-        "to_date": to_date,
-        "trans_type": trans_type.upper(),
-        "order_type": "ALL",
-        "sub_order_type": "ALL"
-    }
-    return client.post("/nsemfdesk/api/v2/reports/ORDER_STATUS", payload)
+def _to_date(txt: str):
+    """Accept DD-MM-YYYY or YYYY-MM-DD."""
+    from datetime import datetime
+    t = (txt or "").strip()
+    for fmt in ("%Y-%m-%d", "%d-%m-%Y"):
+        try:
+            return datetime.strptime(t, fmt).date()
+        except ValueError:
+            pass
+    raise ValueError("Date must be DD-MM-YYYY or YYYY-MM-DD")
+
+def order_status_windows(from_date: str, to_date: str, today=None, max_days: int = 7, max_windows: int = 6):
+    """NSE ORDER_STATUS (spec v1.9.8): dates YYYY-MM-DD, at most 7 days per call, to_date not in the future."""
+    from datetime import date, timedelta
+    today = today or date.today()
+    a, b = _to_date(from_date), min(_to_date(to_date), today)
+    if a > b:
+        raise ValueError("from_date is after to_date")
+    out = []
+    while a <= b and len(out) < max_windows:
+        e = min(a + timedelta(days=max_days - 1), b)
+        out.append((a.isoformat(), e.isoformat()))
+        a = e + timedelta(days=1)
+    return out
+
+def fetch_order_status(creds: TenantCredentials, from_date: str, to_date: str, trans_type: str = "ALL", _post=None) -> Dict[str, Any]:
+    post = _post or NSEClient(creds).post
+    rows, errors, last = [], [], None
+    for f, t in order_status_windows(from_date, to_date):
+        payload = {"from_date": f, "to_date": t, "trans_type": trans_type.upper(), "order_type": "ALL", "sub_order_type": "ALL"}
+        res = post("/nsemfdesk/api/v2/reports/ORDER_STATUS", payload)
+        last = res
+        d = res.get("data", res) if isinstance(res, dict) else {}
+        if isinstance(d, dict) and d.get("response_status") == "S":
+            rows.extend(d.get("report_data") or [])
+        elif isinstance(d, dict) and d.get("error_remark"):
+            errors.append(d["error_remark"])
+    if rows or not errors:
+        base = dict(last) if isinstance(last, dict) else {}
+        inner = dict(base.get("data", {})) if isinstance(base.get("data"), dict) else {}
+        inner.update({"response_status": "S", "report_data": rows, "report_data_total": str(len(rows)), "error_remark": ""})
+        base["data"] = inner
+        return base
+    return last
