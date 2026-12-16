@@ -240,7 +240,7 @@ def register_ucc(creds: TenantCredentials, investor: Dict[str, Any]) -> Dict[str
     conn.close()
     return result
 
-def upload_fatca(creds: TenantCredentials, fatca_data: Dict[str, Any]) -> Dict[str, Any]:
+def upload_fatca(creds: TenantCredentials, fatca_data: Dict[str, Any], _post=None) -> Dict[str, Any]:
     init_onboarding_db()
     template = {
         "pan_rp": "",
@@ -301,5 +301,11 @@ def upload_fatca(creds: TenantCredentials, fatca_data: Dict[str, Any]) -> Dict[s
         "ubo_details": []
     }
     template.update({k: v for k, v in fatca_data.items() if v is not None})
-    client = NSEClient(creds)
-    return client.post("/nsemfdesk/api/v2/registration/FATCA_COMMON", {"reg_details": [template]})
+    # Spec v1.9.8: TAX_RES1, TPIN1 and ID1_TYPE are mandatory. For an Indian tax resident the taxpayer ID is the PAN.
+    if str(template.get("tax_res1", "")).upper() == "IN":
+        if not str(template.get("tpin1") or "").strip():
+            template["tpin1"] = str(template.get("pan_rp") or "").strip().upper()
+        if not str(template.get("id1_type") or "").strip():
+            template["id1_type"] = "C"
+    post = _post or NSEClient(creds).post
+    return post("/nsemfdesk/api/v2/registration/FATCA_COMMON", {"reg_details": [template]})
