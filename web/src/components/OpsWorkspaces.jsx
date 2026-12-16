@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { maxMandateEnd, newMandateRef, mandateDatesError, accountMatch } from "./wizardHelpers.js";
+import { maxMandateEnd, newMandateRef, mandateDatesError, accountMatch, nseResult } from "./wizardHelpers.js";
 
 const STATES = [["AN","Andaman & Nicobar"],["AP","Andhra Pradesh"],["AR","Arunachal Pradesh"],["AS","Assam"],["BR","Bihar"],["CH","Chandigarh"],["CG","Chhattisgarh"],["DN","Dadra & Nagar Haveli"],["DD","Daman & Diu"],["DL","Delhi"],["GA","Goa"],["GJ","Gujarat"],["HR","Haryana"],["HP","Himachal Pradesh"],["JK","Jammu & Kashmir"],["JH","Jharkhand"],["KA","Karnataka"],["KL","Kerala"],["LA","Ladakh"],["LD","Lakshadweep"],["MP","Madhya Pradesh"],["MH","Maharashtra"],["MN","Manipur"],["ML","Meghalaya"],["MZ","Mizoram"],["NL","Nagaland"],["OR","Odisha"],["PY","Puducherry"],["PB","Punjab"],["RJ","Rajasthan"],["SK","Sikkim"],["TN","Tamil Nadu"],["TG","Telangana"],["TR","Tripura"],["UP","Uttar Pradesh"],["UT","Uttarakhand"],["WB","West Bengal"]];
 
@@ -14,18 +14,6 @@ const Lbl = ({ t, children }) => <label style={{ display: "flex", flexDirection:
 const Btn = ({ accent, onClick, children, disabled, ghost }) => <button disabled={disabled} onClick={onClick} style={{ background: ghost ? "#fff" : accent, color: ghost ? accent : "#fff", border: ghost ? `1px solid ${accent}` : "none", borderRadius: 8, padding: "9px 14px", fontWeight: 600, cursor: disabled ? "not-allowed" : "pointer", opacity: disabled ? 0.6 : 1 }}>{children}</button>;
 
 /* ------------------------------------------------------------------ Onboarding wizard */
-// NSE answers HTTP 200 even when it rejects a request; the verdict is in the body. Read it.
-export function nseResult(r) {
-  const d = (r && r.data) || {};
-  const row = (d.reg_details && d.reg_details[0]) || (d.report_data && d.report_data[0]) || (d.mandate_details && d.mandate_details[0]) || d;
-  const status = row.reg_status || row.trxn_status || row.response_status || d.response_status || d.status || "";
-  const remark = row.reg_remark || row.trxn_remark || row.error_remark || d.error_remark || d.remark || d.message || "";
-  const failed = /^(F|FAIL|FAILED|ERROR|REG_FAILED|REJECTED)/i.test(String(status)) || (!status && !!d.error_remark);
-  const ok = !!r && r.http_status === 200 && !failed;
-  const text = ok ? `NSE: ${status || "accepted"} ${remark}`.trim() : `NSE rejected: ${status || "no status"} ${remark || JSON.stringify(d).slice(0, 240)}`.trim();
-  return { ok, text };
-}
-
 export function OnboardingWizard({ api, card, inp, accent, role }) {
   const [step, setStep] = useState(0);
   const [maxStep, setMaxStep] = useState(0);
@@ -44,6 +32,7 @@ export function OnboardingWizard({ api, card, inp, accent, role }) {
   const [m, setM] = useState({ amount: "100000", start: todayIso(), end: maxMandateEnd(todayIso()), member_mandate_no: "", maxPeriod: true });
   const [showAcct, setShowAcct] = useState(false);
   const [pinNote, setPinNote] = useState(null);
+  const [uccExists, setUccExists] = useState(false);
   const [agents, setAgents] = useState([]);
   const [agentId, setAgentId] = useState("");
   const set = (setter) => (k) => (e) => setter((s) => ({ ...s, [k]: e.target.value }));
@@ -101,7 +90,7 @@ export function OnboardingWizard({ api, card, inp, accent, role }) {
     };
     const r = await api("/api/nse/onboarding/ucc-register", "POST", body);
     const v = nseResult(r);
-    setMsg(v);
+    setMsg(v); setUccExists(!!v.exists);
     if (v.ok) go(4);
   });
   const submitFatca = () => run(async () => {
@@ -184,7 +173,7 @@ export function OnboardingWizard({ api, card, inp, accent, role }) {
           <Lbl t="Relationship"><input style={inp} value={p.nominee_rel} onChange={set(setP)("nominee_rel")} /></Lbl>
           <Lbl t="Nominee DOB"><input type="date" style={inp} value={p.nominee_dob} onChange={set(setP)("nominee_dob")} /></Lbl>
         </div>
-        <div><Btn accent={accent} ghost onClick={() => go(2)}>← Back</Btn> <Btn accent={accent} onClick={submitUcc} disabled={busy}>{busy ? "Submitting…" : "Register client with NSE"}</Btn></div>
+        <div><Btn accent={accent} ghost onClick={() => go(2)}>← Back</Btn> <Btn accent={accent} onClick={submitUcc} disabled={busy}>{busy ? "Submitting…" : "Register client with NSE"}</Btn>{uccExists && <> <Btn accent={accent} ghost onClick={() => go(4)}>This client already exists at NSE: continue to FATCA</Btn></>}</div>
       </>)}
       {step === 4 && (<>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
