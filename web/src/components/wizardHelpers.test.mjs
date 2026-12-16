@@ -1,0 +1,16 @@
+import { maxMandateEnd, newMandateRef, mandateDatesError, accountMatch } from "./wizardHelpers.js";
+import assert from "assert";
+let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
+ok(maxMandateEnd("2026-12-16") === "2066-12-15", "40 years less a day");
+ok(maxMandateEnd("2028-02-29") === "2068-02-28", "leap day start");
+ok(maxMandateEnd("bad") === "", "bad input");
+const a = newMandateRef("IA00000007", 1765900000000, () => 0.5), b = newMandateRef("IA00000007", 1765900000001, () => 0.5);
+ok(a.length <= 20 && /^M00000007[0-9A-Z]{11}$/.test(a), "format and length: " + a);
+ok(a !== b, "different timestamps give different references");
+ok(newMandateRef("IA00000007", 1765900000000, () => 0.1) !== newMandateRef("IA00000007", 1765900000000, () => 0.9), "random part differs");
+ok(mandateDatesError("2026-12-16", "2066-12-15", "2026-12-16") === "", "max period accepted");
+ok(mandateDatesError("2026-12-16", "2066-12-16", "2026-12-16") !== "", "41 years rejected");
+ok(mandateDatesError("2026-12-15", "2030-01-01", "2026-12-16") !== "", "past start rejected");
+ok(mandateDatesError("2026-12-16", "2026-12-16", "2026-12-16") !== "", "end must be after start");
+ok(accountMatch("123", "123") === "match" && accountMatch("123", "124") === "mismatch" && accountMatch("123", "") === "empty", "account match");
+console.log("wizard helpers: " + n + "/" + n + " ok");

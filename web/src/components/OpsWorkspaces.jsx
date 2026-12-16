@@ -1,4 +1,7 @@
 import React, { useState, useEffect, useCallback } from "react";
+import { maxMandateEnd, newMandateRef, mandateDatesError, accountMatch } from "./wizardHelpers.js";
+
+const STATES = [["AN","Andaman & Nicobar"],["AP","Andhra Pradesh"],["AR","Arunachal Pradesh"],["AS","Assam"],["BR","Bihar"],["CH","Chandigarh"],["CG","Chhattisgarh"],["DN","Dadra & Nagar Haveli"],["DD","Daman & Diu"],["DL","Delhi"],["GA","Goa"],["GJ","Gujarat"],["HR","Haryana"],["HP","Himachal Pradesh"],["JK","Jammu & Kashmir"],["JH","Jharkhand"],["KA","Karnataka"],["KL","Kerala"],["LA","Ladakh"],["LD","Lakshadweep"],["MP","Madhya Pradesh"],["MH","Maharashtra"],["MN","Manipur"],["ML","Meghalaya"],["MZ","Mizoram"],["NL","Nagaland"],["OR","Odisha"],["PY","Puducherry"],["PB","Punjab"],["RJ","Rajasthan"],["SK","Sikkim"],["TN","Tamil Nadu"],["TG","Telangana"],["TR","Tripura"],["UP","Uttar Pradesh"],["UT","Uttarakhand"],["WB","West Bengal"]];
 
 // NSE date format used across forms. Change here if UAT shows a different format for a field.
 const fmtDate = (iso) => (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso.split("-").reverse().join("/") : "");
@@ -38,7 +41,9 @@ export function OnboardingWizard({ api, card, inp, accent, role }) {
   const [bankOk, setBankOk] = useState(false);
   const [p, setP] = useState({ first: "", middle: "", last: "", dob: "", gender: "M", email: "", mobile: "", address_1: "", address_2: "", city: "", state: "", pincode: "", occupation_code: "01", nominee: "", nominee_rel: "", nominee_dob: "" });
   const [f, setF] = useState({ srce_wealt: "01", inc_slab: "32", pep: "N", tax_resident_other: false });
-  const [m, setM] = useState({ amount: "100000", start: todayIso(), end: "", member_mandate_no: "" });
+  const [m, setM] = useState({ amount: "100000", start: todayIso(), end: maxMandateEnd(todayIso()), member_mandate_no: "", maxPeriod: true });
+  const [showAcct, setShowAcct] = useState(false);
+  const [pinNote, setPinNote] = useState(null);
   const [agents, setAgents] = useState([]);
   const [agentId, setAgentId] = useState("");
   const set = (setter) => (k) => (e) => setter((s) => ({ ...s, [k]: e.target.value }));
@@ -46,6 +51,22 @@ export function OnboardingWizard({ api, card, inp, accent, role }) {
   useEffect(() => { if (staff) api("/api/agents").then((r) => setAgents(r.agents || [])).catch(() => {}); }, []);
 
   const run = async (fn) => { setBusy(true); setMsg(null); try { await fn(); } catch (e) { setMsg({ ok: false, text: e.message }); } setBusy(false); };
+
+  const onPincode = async (e) => {
+    const pin = e.target.value.replace(/\D/g, "").slice(0, 6);
+    setP((x) => ({ ...x, pincode: pin })); setPinNote(null);
+    if (pin.length !== 6) return;
+    try {
+      const r = await api("/api/nse/lookup/pincode/" + pin);
+      if (r.ok) { setP((x) => ({ ...x, pincode: pin, state: r.state_code || x.state, city: r.city || x.city })); setPinNote({ ok: true, text: r.city ? `Filled from pincode: ${r.city}, ${r.state_code}. Please check.` : `State filled from pincode (${r.state_code}). Enter the city.` }); }
+      else setPinNote({ ok: false, text: "Pincode not recognised. Check it, or choose the state and enter the city yourself." });
+    } catch { setPinNote({ ok: false, text: "Could not look up the pincode now. Choose the state and enter the city yourself." }); }
+  };
+  useEffect(() => { if (step === 5 && !m.member_mandate_no) setM((x) => ({ ...x, member_mandate_no: newMandateRef(code) })); }, [step, code]);
+  const setStart = (e) => setM((x) => ({ ...x, start: e.target.value, end: x.maxPeriod ? maxMandateEnd(e.target.value) : x.end }));
+  const toggleMax = (e) => setM((x) => ({ ...x, maxPeriod: e.target.checked, end: e.target.checked ? maxMandateEnd(x.start) : x.end }));
+  const setEnd = (e) => setM((x) => ({ ...x, end: e.target.value, maxPeriod: e.target.value === maxMandateEnd(x.start) }));
+  const acctState = accountMatch(bank.account_no, bank.account_no_confirm);
 
   const start = () => run(async () => {
     const P = pan.trim().toUpperCase();
@@ -90,9 +111,13 @@ export function OnboardingWizard({ api, card, inp, accent, role }) {
     if (v.ok) go(5);
   });
   const submitMandate = () => run(async () => {
-    if (!m.end || !m.member_mandate_no) throw new Error("End date and mandate reference are required");
+    const dErr = mandateDatesError(m.start, m.end, todayIso());
+    if (dErr) throw new Error(dErr);
+    if (!m.member_mandate_no) throw new Error("Mandate reference is missing, press New");
     const r = await api("/api/nse/payments/mandate", "POST", { client_code: code, amount: m.amount, mandate_type: "X", account_no: bank.account_no, ifsc_code: bank.ifsc_code.toUpperCase(), ac_type: bank.account_type, start_date: fmtDate(m.start), end_date: fmtDate(m.end), member_mandate_no: m.member_mandate_no });
-    setMsg(nseResult(r));
+    const v = nseResult(r);
+    setMsg({ ...v, text: `${v.text} (reference ${m.member_mandate_no})` });
+    setM((x) => ({ ...x, member_mandate_no: newMandateRef(code) })); // a reference can be used once; the next attempt gets a fresh one
   });
 
   const kycOk = kyc?.state === "VERIFIED" || kycOverride;
@@ -128,12 +153,15 @@ export function OnboardingWizard({ api, card, inp, accent, role }) {
       </>)}
       {step === 2 && (<>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-          <Lbl t="Account number"><input style={inp} value={bank.account_no} onChange={(e) => { set(setBank)("account_no")(e); setBankOk(false); }} /></Lbl>
-          <Lbl t="Confirm account number"><input style={inp} value={bank.account_no_confirm} onChange={(e) => { set(setBank)("account_no_confirm")(e); setBankOk(false); }} /></Lbl>
+          <Lbl t="Account number"><span style={{ display: "flex", gap: 6 }}><input style={{ ...inp, flex: 1 }} type={showAcct ? "text" : "password"} inputMode="numeric" autoComplete="off" value={bank.account_no} onChange={(e) => { setBank({ ...bank, account_no: e.target.value.replace(/\D/g, "").slice(0, 40) }); setBankOk(false); }} /><button type="button" onClick={() => setShowAcct(!showAcct)} style={{ border: "1px solid #cbd5e1", background: "#fff", borderRadius: 8, padding: "0 10px", cursor: "pointer", fontSize: 12 }}>{showAcct ? "Hide" : "Show"}</button></span></Lbl>
+          <Lbl t="Confirm account number"><input style={{ ...inp, borderColor: acctState === "match" ? "#16a34a" : acctState === "mismatch" ? "#dc2626" : undefined }} inputMode="numeric" autoComplete="off" value={bank.account_no_confirm} onPaste={(e) => e.preventDefault()} onChange={(e) => { setBank({ ...bank, account_no_confirm: e.target.value.replace(/\D/g, "").slice(0, 40) }); setBankOk(false); }} />
+            {acctState === "match" && <span style={{ color: "#16a34a", fontSize: 12 }}>✓ Account numbers match</span>}
+            {acctState === "mismatch" && <span style={{ color: "#dc2626", fontSize: 12 }}>✗ Account numbers do not match</span>}
+            {acctState === "empty" && <span style={{ color: "#64748b", fontSize: 12 }}>Type the account number again (pasting is disabled)</span>}</Lbl>
           <Lbl t="IFSC"><input style={inp} value={bank.ifsc_code} maxLength={11} onChange={(e) => { setBank({ ...bank, ifsc_code: e.target.value.toUpperCase() }); setBankOk(false); }} /></Lbl>
           <Lbl t="Account type"><select style={inp} value={bank.account_type} onChange={set(setBank)("account_type")}><option value="SB">Savings</option><option value="CB">Current</option></select></Lbl>
         </div>
-        <div style={{ display: "flex", gap: 8 }}><Btn accent={accent} ghost onClick={() => go(1)}>← Back</Btn><Btn accent={accent} ghost onClick={checkBank} disabled={busy}>Check format</Btn><Btn accent={accent} onClick={() => go(3)} disabled={!bankOk}>Continue</Btn></div>
+        <div style={{ display: "flex", gap: 8 }}><Btn accent={accent} ghost onClick={() => go(1)}>← Back</Btn><Btn accent={accent} ghost onClick={checkBank} disabled={busy}>Check format</Btn><Btn accent={accent} onClick={() => go(3)} disabled={!bankOk || acctState !== "match"}>Continue</Btn></div>
       </>)}
       {step === 3 && (<>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
@@ -148,10 +176,10 @@ export function OnboardingWizard({ api, card, inp, accent, role }) {
           <span />
           <Lbl t="Address line 1"><input style={inp} value={p.address_1} onChange={set(setP)("address_1")} /></Lbl>
           <Lbl t="Address line 2"><input style={inp} value={p.address_2} onChange={set(setP)("address_2")} /></Lbl>
+          <Lbl t="Pincode (city and state fill in from this)"><input style={inp} inputMode="numeric" value={p.pincode} maxLength={6} onChange={onPincode} /></Lbl>
           <Lbl t="City"><input style={inp} value={p.city} onChange={set(setP)("city")} /></Lbl>
-          <Lbl t="State code (e.g. MH)"><input style={inp} value={p.state} maxLength={2} onChange={(e) => setP({ ...p, state: e.target.value.toUpperCase() })} /></Lbl>
-          <Lbl t="Pincode"><input style={inp} value={p.pincode} maxLength={6} onChange={set(setP)("pincode")} /></Lbl>
-          <span />
+          <Lbl t="State"><select style={inp} value={p.state} onChange={set(setP)("state")}><option value="">Select state</option>{STATES.map(([c, n]) => <option key={c} value={c}>{n} ({c})</option>)}</select></Lbl>
+          {pinNote && <div style={{ gridColumn: "1 / -1", fontSize: 12, color: pinNote.ok ? "#166534" : "#92400e" }}>{pinNote.text}</div>}
           <Lbl t="Nominee name (optional)"><input style={inp} value={p.nominee} onChange={set(setP)("nominee")} /></Lbl>
           <Lbl t="Relationship"><input style={inp} value={p.nominee_rel} onChange={set(setP)("nominee_rel")} /></Lbl>
           <Lbl t="Nominee DOB"><input type="date" style={inp} value={p.nominee_dob} onChange={set(setP)("nominee_dob")} /></Lbl>
@@ -170,11 +198,14 @@ export function OnboardingWizard({ api, card, inp, accent, role }) {
       {step === 5 && (<>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
           <Lbl t="Mandate limit (₹)"><input style={inp} type="number" value={m.amount} onChange={set(setM)("amount")} /></Lbl>
-          <Lbl t="Your mandate reference"><input style={inp} value={m.member_mandate_no} onChange={set(setM)("member_mandate_no")} /></Lbl>
-          <Lbl t="Start date"><input type="date" style={inp} value={m.start} onChange={set(setM)("start")} /></Lbl>
-          <Lbl t="End date"><input type="date" style={inp} value={m.end} onChange={set(setM)("end")} /></Lbl>
+          <Lbl t="Mandate reference (generated, unique)"><span style={{ display: "flex", gap: 6 }}><input style={{ ...inp, flex: 1, background: "#f8fafc" }} readOnly value={m.member_mandate_no} /><button type="button" onClick={() => setM((x) => ({ ...x, member_mandate_no: newMandateRef(code) }))} style={{ border: "1px solid #cbd5e1", background: "#fff", borderRadius: 8, padding: "0 10px", cursor: "pointer", fontSize: 12 }}>New</button></span></Lbl>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <Lbl t="Start date"><input type="date" style={inp} min={todayIso()} value={m.start} onChange={setStart} /></Lbl>
+            <label style={{ fontSize: 12, color: "#475569", display: "flex", alignItems: "center", gap: 6 }}><input type="checkbox" checked={m.maxPeriod} onChange={toggleMax} /> Max date: 40 years from the start date</label>
+          </div>
+          <Lbl t="End date (you can pick a different date)"><input type="date" style={inp} min={m.start} value={m.end} onChange={setEnd} /></Lbl>
         </div>
-        <div style={{ display: "flex", gap: 8 }}><Btn accent={accent} ghost onClick={() => go(4)}>← Back</Btn><Btn accent={accent} onClick={submitMandate} disabled={busy}>Register mandate</Btn><Btn accent={accent} ghost onClick={() => { setStep(0); setMaxStep(0); setCode(""); setPan(""); setKyc(null); setMsg(null); setBankOk(false); }}>Onboard another</Btn></div>
+        <div style={{ display: "flex", gap: 8 }}><Btn accent={accent} ghost onClick={() => go(4)}>← Back</Btn><Btn accent={accent} onClick={submitMandate} disabled={busy}>Register mandate</Btn><Btn accent={accent} ghost onClick={() => { setStep(0); setMaxStep(0); setCode(""); setPan(""); setKyc(null); setMsg(null); setBankOk(false); setM({ amount: "100000", start: todayIso(), end: maxMandateEnd(todayIso()), member_mandate_no: "", maxPeriod: true }); setBank({ account_no: "", account_no_confirm: "", ifsc_code: "", account_type: "SB" }); setPinNote(null); }}>Onboard another</Btn></div>
       </>)}
     </div>
   );
