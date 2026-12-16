@@ -84,7 +84,7 @@ export function OnboardingWizard({ api, card, inp, accent, role }) {
     if (v.ok) go(4);
   });
   const submitFatca = () => run(async () => {
-    const r = await api("/api/nse/onboarding/fatca-upload", "POST", { pan_rp: pan, inv_name: `${p.first} ${p.last}`.trim(), dob: fmtDate(p.dob), srce_wealt: f.srce_wealt, inc_slab: f.inc_slab, pep_flag: f.pep, tax_res1: "IN" });
+    const r = await api("/api/nse/onboarding/fatca-upload", "POST", { pan_rp: pan, inv_name: `${p.first} ${p.last}`.trim(), dob: fmtDate(p.dob), srce_wealt: f.srce_wealt, inc_slab: f.inc_slab, pep_flag: f.pep, tax_res1: "IN", tpin1: pan, id1_type: "C", occ_code: p.occupation_code, occ_type: p.occupation_code === "01" ? "B" : p.occupation_code === "02" ? "S" : "O" });
     const v = nseResult(r);
     setMsg(v);
     if (v.ok) go(5);
