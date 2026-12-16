@@ -12,6 +12,7 @@ const {
 } = require("../services/access");
 const NSEGatewayClient = require("../services/nseGatewayClient");
 const { interpretKyc } = require("../services/kyc");
+const { lookupPincode } = require("../services/pincode");
 
 const router = express.Router();
 const { accrueForOrder } = require("../services/payout");
@@ -125,6 +126,11 @@ router.get("/schemes", requireAuth, async (req, res) => {
     console.error("scheme search failed:", err.message);
     res.status(502).json({ error: "Scheme search unavailable" });
   }
+});
+
+// Pincode -> city/state helper for the onboarding form (the pincode is the only thing sent out).
+router.get("/lookup/pincode/:pin", ...tenantUsers, rateLimit({ windowMs: 60 * 1000, max: 60, key: (req) => "pin:" + req.user.id, message: "Too many lookups. Try again shortly." }), async (req, res) => {
+  res.json(await lookupPincode(String(req.params.pin || "").trim()));
 });
 
 // ---- Onboarding ----------------------------------------------------------------------
