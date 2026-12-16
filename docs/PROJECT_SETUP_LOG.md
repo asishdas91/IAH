@@ -29,6 +29,8 @@ UAT: /var/www/mf_app_uat/..., /root/nse_integration_uat. Deploy tooling: /opt/ia
 11. DONE 2026-12-16 UAT Super Admin created; https://uat.investawarehub.com shows the orange UAT banner.
 12. DONE 2026-12-16 Scheduled jobs (root crontab, server time IST): 02:00 database backup (/root/iah_db_backup.sh, kept 14 days in /root/db_backups), 02:30 gateway data backup, 06:30 scheme sync, 22:30 NAV sync. Manual scheme sync returned 13,988 records.
 13. DONE 2026-12-16 Two Super Admin accounts kept on purpose (both are used).
+14. DONE 2026-12-16 PR #4 merged; deploy #11 went through UAT then PROD. Scheme sync classifies all 13,988 schemes (DIRECT 0, REGULAR 13,988, UNKNOWN 0).
+15. DONE 2026-12-16 Setup log and UAT label fix in the repo. NEXT: run docs/UAT_TEST_SHEET.md on UAT.
 
 ## 3. Everyday workflow
 1. `git checkout main && git pull && git checkout -b my-change`; edit; `git add -A`; check `git status` shows only your files; commit; `git push -u origin my-change`.
