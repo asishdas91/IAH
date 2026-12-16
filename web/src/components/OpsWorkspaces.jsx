@@ -11,6 +11,18 @@ const Lbl = ({ t, children }) => <label style={{ display: "flex", flexDirection:
 const Btn = ({ accent, onClick, children, disabled, ghost }) => <button disabled={disabled} onClick={onClick} style={{ background: ghost ? "#fff" : accent, color: ghost ? accent : "#fff", border: ghost ? `1px solid ${accent}` : "none", borderRadius: 8, padding: "9px 14px", fontWeight: 600, cursor: disabled ? "not-allowed" : "pointer", opacity: disabled ? 0.6 : 1 }}>{children}</button>;
 
 /* ------------------------------------------------------------------ Onboarding wizard */
+// NSE answers HTTP 200 even when it rejects a request; the verdict is in the body. Read it.
+export function nseResult(r) {
+  const d = (r && r.data) || {};
+  const row = (d.reg_details && d.reg_details[0]) || (d.report_data && d.report_data[0]) || (d.mandate_details && d.mandate_details[0]) || d;
+  const status = row.reg_status || row.trxn_status || row.response_status || d.response_status || d.status || "";
+  const remark = row.reg_remark || row.trxn_remark || row.error_remark || d.error_remark || d.remark || d.message || "";
+  const failed = /^(F|FAIL|FAILED|ERROR|REG_FAILED|REJECTED)/i.test(String(status)) || (!status && !!d.error_remark);
+  const ok = !!r && r.http_status === 200 && !failed;
+  const text = ok ? `NSE: ${status || "accepted"} ${remark}`.trim() : `NSE rejected: ${status || "no status"} ${remark || JSON.stringify(d).slice(0, 240)}`.trim();
+  return { ok, text };
+}
+
 export function OnboardingWizard({ api, card, inp, accent, role }) {
   const [step, setStep] = useState(0);
   const [msg, setMsg] = useState(null);
@@ -60,19 +72,20 @@ export function OnboardingWizard({ api, card, inp, accent, role }) {
       ...(p.nominee ? { nomination_opt: "Y", nominee_1_name: p.nominee, nominee_1_relationship: p.nominee_rel, nominee_1_applicable: "100", nominee_1_dob: fmtDate(p.nominee_dob), nominee_1_minor_flag: "N" } : { nomination_opt: "N" }),
     };
     const r = await api("/api/nse/onboarding/ucc-register", "POST", body);
-    const d = r.data?.reg_details?.[0];
-    setMsg({ ok: r.http_status === 200, text: d ? `NSE: ${d.reg_status || ""} ${d.reg_remark || ""}` : `NSE responded ${r.http_status}` });
-    if (r.http_status === 200) { setStep(4); setMsg(null); }
+    const v = nseResult(r);
+    setMsg(v);
+    if (v.ok) { setStep(4); setMsg(null); }
   });
   const submitFatca = () => run(async () => {
     const r = await api("/api/nse/onboarding/fatca-upload", "POST", { pan_rp: pan, inv_name: `${p.first} ${p.last}`.trim(), dob: fmtDate(p.dob), srce_wealt: f.srce_wealt, inc_slab: f.inc_slab, pep_flag: f.pep, tax_res1: "IN" });
-    setMsg({ ok: r.http_status === 200, text: `NSE responded ${r.http_status}` });
-    if (r.http_status === 200) { setStep(5); setMsg(null); }
+    const v = nseResult(r);
+    setMsg(v);
+    if (v.ok) { setStep(5); setMsg(null); }
   });
   const submitMandate = () => run(async () => {
     if (!m.end || !m.member_mandate_no) throw new Error("End date and mandate reference are required");
     const r = await api("/api/nse/payments/mandate", "POST", { client_code: code, amount: m.amount, mandate_type: "X", account_no: bank.account_no, ifsc_code: bank.ifsc_code.toUpperCase(), ac_type: bank.account_type, start_date: fmtDate(m.start), end_date: fmtDate(m.end), member_mandate_no: m.member_mandate_no });
-    setMsg({ ok: r.http_status === 200, text: `NSE responded ${r.http_status}` });
+    setMsg(nseResult(r));
   });
 
   const kycOk = kyc?.state === "VERIFIED" || kycOverride;
