@@ -31,3 +31,21 @@ export function accountMatch(a, b) {
   if (!b) return "empty";
   return a === b ? "match" : "mismatch";
 }
+
+// NSE answers HTTP 200 even when it rejects a request; the verdict is in the body. Read it.
+// 502/504 come from our gateway when NSE did not answer: that is "not confirmed", not "rejected".
+export function nseResult(r) {
+  const d = (r && r.data) || {};
+  const http = r && r.http_status;
+  if (http === 502 || http === 504) {
+    return { ok: false, unreachable: true, text: (d.error_remark || "NSE did not respond. Try again in a minute.") + " The request may or may not have reached NSE; if it says the client already exists next time, that earlier attempt worked." };
+  }
+  const row = (d.reg_details && d.reg_details[0]) || (d.report_data && d.report_data[0]) || (d.mandate_details && d.mandate_details[0]) || d;
+  const status = row.reg_status || row.trxn_status || row.response_status || d.response_status || d.status || "";
+  const remark = row.reg_remark || row.trxn_remark || row.error_remark || d.error_remark || d.remark || d.message || "";
+  const failed = /^(F|FAIL|FAILED|ERROR|REG_FAILED|REJECTED)/i.test(String(status)) || (!status && !!d.error_remark);
+  const ok = !!r && http === 200 && !failed;
+  const exists = failed && /already\s+(exist|regist)|duplicate|exists\b(?!.*not)/i.test(String(remark)) && !/not\s+exist/i.test(String(remark));
+  const text = ok ? `NSE: ${status || "accepted"} ${remark}`.trim() : `NSE rejected: ${status || "no status"} ${remark || JSON.stringify(d).slice(0, 240)}`.trim();
+  return { ok, exists, text };
+}

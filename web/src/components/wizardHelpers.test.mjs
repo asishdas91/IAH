@@ -1,4 +1,4 @@
-import { maxMandateEnd, newMandateRef, mandateDatesError, accountMatch } from "./wizardHelpers.js";
+import { maxMandateEnd, newMandateRef, mandateDatesError, accountMatch, nseResult } from "./wizardHelpers.js";
 import assert from "assert";
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 ok(maxMandateEnd("2026-12-16") === "2066-12-15", "40 years less a day");
@@ -13,4 +13,10 @@ ok(mandateDatesError("2026-12-16", "2066-12-16", "2026-12-16") !== "", "41 years
 ok(mandateDatesError("2026-12-15", "2030-01-01", "2026-12-16") !== "", "past start rejected");
 ok(mandateDatesError("2026-12-16", "2026-12-16", "2026-12-16") !== "", "end must be after start");
 ok(accountMatch("123", "123") === "match" && accountMatch("123", "124") === "mismatch" && accountMatch("123", "") === "empty", "account match");
+const t1 = nseResult({ http_status: 504, data: { response_status: "F", error_remark: "NSE did not respond in time. Try again in a minute." } });
+ok(!t1.ok && t1.unreachable && !/rejected/.test(t1.text) && /did not respond/.test(t1.text), "timeout is not shown as a rejection");
+ok(nseResult({ http_status: 200, data: { reg_details: [{ reg_status: "REG_FAILED", reg_remark: "CLIENT DOES NOT EXISTS" }] } }).exists === false, "'does not exist' is not 'already exists'");
+ok(nseResult({ http_status: 200, data: { reg_details: [{ reg_status: "REG_FAILED", reg_remark: "CLIENT CODE ALREADY EXISTS" }] } }).exists === true, "already exists recognised");
+ok(nseResult({ http_status: 200, data: { reg_details: [{ reg_status: "REG_SUCCESS", reg_remark: "ok" }] } }).ok === true, "success");
+ok(nseResult({ http_status: 200, data: { response_status: "F", error_remark: "from_date format is not valid." } }).ok === false, "failure in body");
 console.log("wizard helpers: " + n + "/" + n + " ok");
