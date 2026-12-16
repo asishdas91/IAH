@@ -11,7 +11,7 @@ from services.scheme_master import sync_master_from_nse, search_schemes
 from services.portfolio_analytics import compute_portfolio_research, parse_cas_pdf_bytes
 import base64
 import hmac
-from services.onboarding import register_ekyc, check_kyc_status, register_ucc, upload_fatca
+from services.onboarding import register_ekyc, check_kyc_status, register_ucc, upload_fatca, fetch_client_status
 from services.payments import register_mandate, initiate_purchase_payment
 from services.orders import place_normal_order, register_sip, fetch_order_status
 
@@ -58,6 +58,12 @@ class SchemeSyncRequest(BaseModel):
 
 class KYCCheckRequest(BaseModel):
     pan_no: str
+    tenant_id: Optional[str] = None
+    tenant: Optional[TenantCredentials] = None
+    environment: Optional[str] = None
+
+class ClientStatusRequest(BaseModel):
+    client_code: str
     tenant_id: Optional[str] = None
     tenant: Optional[TenantCredentials] = None
     environment: Optional[str] = None
@@ -159,6 +165,15 @@ def query_schemes(
         "count": len(results),
         "schemes": results
     }
+
+@app.post("/v1/onboarding/client-status")
+def api_client_status(
+    body: ClientStatusRequest,
+    x_gateway_secret: Optional[str] = Header(default=None)
+):
+    verify_gateway_secret(x_gateway_secret)
+    creds = resolve_credentials(body)
+    return fetch_client_status(creds, body.client_code)
 
 @app.post("/v1/onboarding/kyc-check")
 def api_kyc_check(

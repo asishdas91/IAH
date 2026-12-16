@@ -23,6 +23,9 @@ class NSEGatewayClient {
   checkKYC({ panNo, tenantId = null, environment = null }) {
     return this._request("/v1/onboarding/kyc-check", "POST", { pan_no: panNo, tenant_id: tenantId, environment });
   }
+  getClientStatus({ clientCode, tenantId = null, environment = null }) {
+    return this._request("/v1/onboarding/client-status", "POST", { client_code: clientCode, tenant_id: tenantId, environment });
+  }
   registerEKYC({ panNo, mobileNo, email, amcCode, tenantId = null, environment = null }) {
     return this._request("/v1/onboarding/ekyc-register", "POST", { pan_no: panNo, mobile_no: mobileNo, email, amc_code: amcCode, tenant_id: tenantId, environment });
   }

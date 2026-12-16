@@ -150,6 +150,17 @@ router.post(
   }
 );
 
+// Why can't this client trade yet? Asks NSE (CLIENT_DETAIL_REPORT) and returns its own status and reason.
+router.post("/onboarding/client-status", ...tenantUsers, requireClientAccess("client_code"), async (req, res) => {
+  try {
+    const code = String((req.body || {}).client_code || "").trim();
+    res.json({ client_code: code, ...(await gateway.getClientStatus({ clientCode: code, tenantId: gatewayTenantId(req) })) });
+  } catch (err) {
+    console.error("client-status failed:", err.message);
+    res.status(502).json({ error: "Client status unavailable" });
+  }
+});
+
 // Fresh eKYC: NSE returns a link the investor opens to complete KYC. Spec v1.9.8; confirm on UAT before relying on it.
 router.post(
   "/onboarding/ekyc-register",

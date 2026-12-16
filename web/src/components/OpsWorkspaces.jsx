@@ -13,6 +13,35 @@ const Msg = ({ m }) => (m ? <div style={{ background: m.ok ? "#f0fdf4" : "#fef2f
 const Lbl = ({ t, children }) => <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, color: "#475569", fontWeight: 600 }}>{t}{children}</label>;
 const Btn = ({ accent, onClick, children, disabled, ghost }) => <button disabled={disabled} onClick={onClick} style={{ background: ghost ? "#fff" : accent, color: ghost ? accent : "#fff", border: ghost ? `1px solid ${accent}` : "none", borderRadius: 8, padding: "9px 14px", fontWeight: 600, cursor: disabled ? "not-allowed" : "pointer", opacity: disabled ? 0.6 : 1 }}>{children}</button>;
 
+/* ------------------------------------------------------------------ NSE client status (why can't this client trade yet?) */
+export function ClientStatus({ api, code, accent }) {
+  const [st, setSt] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { setSt(null); }, [code]);
+  const check = async () => {
+    setBusy(true);
+    try { setSt(await api("/api/nse/onboarding/client-status", "POST", { client_code: code })); }
+    catch (e) { setSt({ state: "UNKNOWN", reason: e.message }); }
+    setBusy(false);
+  };
+  if (!code) return null;
+  const colour = st?.state === "ACTIVE" ? "#166534" : st?.state === "INACTIVE" ? "#92400e" : "#475569";
+  return (
+    <div style={{ border: "1px solid #e2e8f0", borderRadius: 8, padding: 10, fontSize: 12.5, display: "flex", flexDirection: "column", gap: 6 }}>
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        <strong>NSE client status</strong>
+        <Btn accent={accent} ghost onClick={check} disabled={busy}>{busy ? "Asking NSE…" : "Check with NSE"}</Btn>
+      </div>
+      {st && (<div style={{ color: colour }}>
+        {st.state === "ACTIVE" && <>Active: this client can place orders.</>}
+        {st.state === "INACTIVE" && <>Inactive at NSE. {st.remediation ? <>NSE says: <strong>{st.remediation}</strong>.</> : "NSE gave no reason yet."}{st.auth_status ? <> Investor authorization: <strong>{st.auth_status}</strong>{st.auth_email_sent ? ` (email sent: ${st.auth_email_sent})` : ""}. If it is pending, the investor must open the authorization email from NSE and approve it.</> : null}</>}
+        {st.state === "NOT_FOUND" && <>NSE does not list this client yet. Check that the investor-details step succeeded.</>}
+        {st.state === "UNKNOWN" && <>NSE could not confirm the status just now{st.reason ? `: ${st.reason}` : ""}. Try again in a minute.</>}
+      </div>)}
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------ Onboarding wizard */
 export function OnboardingWizard({ api, card, inp, accent, role }) {
   const [step, setStep] = useState(0);
@@ -195,6 +224,7 @@ export function OnboardingWizard({ api, card, inp, accent, role }) {
           <Lbl t="End date (you can pick a different date)"><input type="date" style={inp} min={m.start} value={m.end} onChange={setEnd} /></Lbl>
         </div>
         <div style={{ display: "flex", gap: 8 }}><Btn accent={accent} ghost onClick={() => go(4)}>← Back</Btn><Btn accent={accent} onClick={submitMandate} disabled={busy}>Register mandate</Btn><Btn accent={accent} ghost onClick={() => { setStep(0); setMaxStep(0); setCode(""); setPan(""); setKyc(null); setMsg(null); setBankOk(false); setM({ amount: "100000", start: todayIso(), end: maxMandateEnd(todayIso()), member_mandate_no: "", maxPeriod: true }); setBank({ account_no: "", account_no_confirm: "", ifsc_code: "", account_type: "SB" }); setPinNote(null); }}>Onboard another</Btn></div>
+        <ClientStatus api={api} code={code} accent={accent} />
       </>)}
     </div>
   );
@@ -276,6 +306,7 @@ export function OrderDesk({ api, card, inp, accent, licenseRole }) {
         <div style={{ ...card, display: "flex", flexDirection: "column", gap: 9 }}>
           <h3 style={{ margin: 0 }}>Place order</h3>
           <Lbl t="Client"><select style={inp} value={f.client_code} onChange={(e) => setF({ ...f, client_code: e.target.value })}><option value="">Select client…</option>{clients.map((c) => <option key={c.client_code} value={c.client_code}>{c.full_name || c.pan_no} — {c.client_code}</option>)}</select></Lbl>
+          <ClientStatus api={api} code={f.client_code} accent={accent} />
           <div style={{ fontSize: 12.5, background: "#f8fafc", border: "1px dashed #cbd5e1", borderRadius: 8, padding: 8 }}>{sel ? <><strong>{sel.scheme_name}</strong><div style={{ color: "#64748b", fontSize: 11 }}>{sel.nse_scheme_code}</div></> : "Choose a scheme on the left"}</div>
           <Lbl t="Type"><select style={inp} value={f.type} onChange={(e) => { setF({ ...f, type: e.target.value }); setSel(null); }}><option value="PURCHASE">Lumpsum purchase</option><option value="SIP">SIP</option></select></Lbl>
           <Lbl t={f.type === "SIP" ? "Instalment amount (₹)" : "Amount (₹)"}><input type="number" style={inp} value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></Lbl>
