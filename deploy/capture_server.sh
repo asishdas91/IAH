@@ -8,7 +8,7 @@ tar cf - "${EXC[@]}" -C /var/www/mf_app backend web 2>/dev/null | tar xf - -C $O
 mkdir -p $OUT/nse_integration && tar cf - "${EXC[@]}" -C /root/nse_integration . 2>/dev/null | tar xf - -C $OUT/nse_integration
 mkdir -p $OUT/_config
 cp /etc/systemd/system/mf-backend.service /etc/systemd/system/nse-gateway.service $OUT/_config/ 2>/dev/null
-cp -r /etc/nginx/sites-enabled $OUT/_config/nginx-sites-enabled 2>/dev/null
+cp -rL /etc/nginx/sites-enabled $OUT/_config/nginx-sites-enabled 2>/dev/null; cp -L /etc/nginx/nginx.conf $OUT/_config/ 2>/dev/null
 for e in /var/www/mf_app/backend/.env /root/nse_integration/.env; do [ -f $e ] && sed -E 's/^([A-Za-z_][A-Za-z0-9_]*)=.*/\1=<hidden>/' $e > "$OUT/_config/$(echo $e | tr '/' '_').names"; done
 crontab -l > $OUT/_config/root.crontab 2>/dev/null
 # anything that still looks like a credential inside the code files is flagged, not copied blindly

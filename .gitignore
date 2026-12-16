@@ -1,4 +1,3 @@
-# secrets and security material - never commit
 .env
 .env.*
 !.env.example
@@ -7,7 +6,6 @@
 *.p12
 .vault.key
 id_rsa*
-# runtime data (lives only on the server)
 data/
 logs/
 backups/
@@ -17,13 +15,14 @@ uploads/
 *.sql
 *.jsonl
 nse_audit*
-# build / dependencies
 node_modules/
 dist/
 __pycache__/
 *.pyc
 .venv/
 venv/
-# test fixtures are allowed
 !nse_integration/tests/fixtures/
 !nse_integration/tests/fixtures/*.txt
+*.tgz
+*.zip
+*.patch
