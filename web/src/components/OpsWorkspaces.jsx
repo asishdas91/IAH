@@ -34,7 +34,7 @@ export function ClientStatus({ api, code, accent }) {
       </div>
       {st && (<div style={{ color: colour }}>
         {st.state === "ACTIVE" && <>Active: this client can place orders.</>}
-        {st.state === "INACTIVE" && <>Inactive at NSE. {st.remediation ? <>NSE says: <strong>{st.remediation}</strong>.</> : "NSE gave no reason yet."}{st.auth_status ? <> Investor authorization: <strong>{st.auth_status}</strong>{st.auth_email_sent ? ` (email sent: ${st.auth_email_sent})` : ""}. If it is pending, the investor must open the authorization email from NSE and approve it.</> : null}</>}
+        {st.state === "INACTIVE" && <>Inactive at NSE. {st.remediation ? <>NSE says: <strong>{st.remediation}</strong>.</> : "NSE gave no reason yet."}{st.auth_status ? <> Investor authorization: <strong>{st.auth_status}</strong>{st.auth_email_sent ? ` (email sent: ${st.auth_email_sent})` : ""}.{String(st.auth_status).toUpperCase() === "PENDING" ? " The investor must open the authorization email from NSE and approve it." : ""}</> : null}{(st.kyc_checked || st.kyc_status) ? <> KYC at NSE: checked <strong>{st.kyc_checked || "-"}</strong>, status <strong>{st.kyc_status || "-"}</strong>{st.kyc_remarks ? ` (${st.kyc_remarks})` : ""}.</> : null}</>}
         {st.state === "NOT_FOUND" && <>NSE does not list this client yet. Check that the investor-details step succeeded.</>}
         {st.state === "UNKNOWN" && <>NSE could not confirm the status just now{st.reason ? `: ${st.reason}` : ""}. Try again in a minute.</>}
       </div>)}

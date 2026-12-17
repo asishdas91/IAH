@@ -328,6 +328,9 @@ def summarize_client_status(res: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "state": state, "ucc_status": raw, "remediation": str(r.get("ucc_remediation") or "").strip(),
         "auth_status": str(r.get("auth_status") or "").strip(), "auth_email_sent": str(r.get("auth_email_sent") or "").strip(),
+        "kyc_checked": str(r.get("primary_holder_kyc_checked") or "").strip(),
+        "kyc_status": str(r.get("primary_holder_kyc_status") or "").strip(),
+        "kyc_remarks": str(r.get("primary_holder_kyc_status_remarks") or "").strip(),
         "http_status": http,
     }
 
